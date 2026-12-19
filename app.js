@@ -445,10 +445,11 @@ const chooseSuggestion = async (index) => {
   const item = formSession.items[index];
   if (!item) return;
   closeSuggestions();
-  setFormValue('query', item.text);
+  const query = `${item.main} ${item.secondary}`.trim(); // 店名在前、地址在後，比較好讀
+  setFormValue('query', query);
   const place = await Places.resolve(item).catch(() => null);
   if (!place) { showToast('取得位置失敗，請再選一次'); return; }
-  applyPlace({ ...place, query: item.text });
+  applyPlace({ ...place, query });
   showToast(`已定位：${place.name || item.main}`);
 };
 
