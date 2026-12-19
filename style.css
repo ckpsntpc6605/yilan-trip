@@ -169,3 +169,16 @@ h1 { font-size: 1.4rem; letter-spacing: .02em; }
 .move-select { padding-right: 8px; appearance: auto; }
 .dragging-stop .tab:not([aria-selected="true"]) { outline: 1.5px dashed var(--line); outline-offset: -4px; border-radius: 8px; }
 .tab.drop-target { background: var(--accent); color: #fff !important; border-radius: 8px; outline: none !important; }
+
+/* 地址下拉建議 */
+.ac-wrap { position: relative; display: block; }
+.ac-list {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 50;
+  list-style: none; margin: 0; padding: 4px 0; background: #fff;
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); max-height: 280px; overflow: auto;
+}
+.ac-list li[data-ac] { padding: 8px 12px; cursor: pointer; display: flex; flex-direction: column; line-height: 1.35; }
+.ac-list li[data-ac] b { font-weight: 600; font-size: .92rem; color: var(--ink); }
+.ac-list li[data-ac] small { color: var(--muted); font-size: .8rem; }
+.ac-list li[data-ac]:hover, .ac-list li.hl { background: var(--accent-soft); }
+.ac-credit { text-align: right; font-size: .7rem; color: var(--muted); padding: 4px 12px 2px; }

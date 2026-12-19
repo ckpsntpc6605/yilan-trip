@@ -192,6 +192,7 @@ map.on('click', ({ latlng }) => {
   const lat = Number(latlng.lat.toFixed(5));
   const lng = Number(latlng.lng.toFixed(5));
   setData((d) => updateStop(d, state.dayIndex, state.picking, { lat, lng }));
+  formSession.coordsSet = true;
   setState({ picking: null });
   showToast('座標已更新');
 });
@@ -237,7 +238,13 @@ const formStop = (s, i) => `
       <label><span>時間</span><input data-field="time" value="${esc(s.time)}" placeholder="09:30"></label>
       <label><span>名稱</span><input data-field="title" value="${esc(s.title)}"></label>
       <label><span>類型</span><select data-field="type">${typeOptions(s.type)}</select></label>
-      <label><span>地址／搜尋字</span><input data-field="query" value="${esc(s.query)}" placeholder="給 Google Maps 搜尋用，例如店名＋地址"></label>
+      <label><span>地址／搜尋字</span>
+        <span class="ac-wrap">
+          <input data-field="query" value="${esc(s.query)}" autocomplete="off"
+            placeholder="${Places.enabled ? '輸入地址或店名，從下拉選單選' : '給 Google Maps 搜尋用，例如店名＋地址'}">
+          <ul id="acList" class="ac-list" role="listbox" hidden></ul>
+        </span>
+      </label>
       <label><span>座標</span>
         <span class="coord-row">
           <input data-field="coords" value="${hasCoords(s) ? `${s.lat}, ${s.lng}` : ''}" placeholder="24.68, 121.80 或貼上 Google Maps 網址">
@@ -375,11 +382,125 @@ const renderAll = () => {
   renderMap();
 };
 
+/* ---------- 地址搜尋（Google Places） ---------- */
+
+const Places = window.TripPlaces ?? { enabled: false };
+
+// 目前打開的表單：開啟時的地址、座標是否已手動或從下拉選單設定過
+const formSession = { query: '', coordsSet: false, items: [], highlight: -1, timer: 0, seq: 0 };
+
+const startFormSession = (i) => {
+  formSession.query = currentDay().stops[i]?.query ?? '';
+  formSession.coordsSet = false;
+  formSession.items = [];
+  formSession.highlight = -1;
+};
+
+const acList = () => document.getElementById('acList');
+
+const renderSuggestions = () => {
+  const list = acList();
+  if (!list) return;
+  list.hidden = formSession.items.length === 0;
+  list.innerHTML = formSession.items.map(({ main, secondary }, i) => `
+    <li role="option" data-ac="${i}" class="${i === formSession.highlight ? 'hl' : ''}">
+      <b>${esc(main)}</b><small>${esc(secondary)}</small>
+    </li>`).join('') + (formSession.items.length ? '<li class="ac-credit">Powered by Google</li>' : '');
+};
+
+const closeSuggestions = () => { formSession.items = []; formSession.highlight = -1; renderSuggestions(); };
+
+const requestSuggestions = (text) => {
+  clearTimeout(formSession.timer);
+  if (!Places.enabled || text.trim().length < 2) { closeSuggestions(); return; }
+  formSession.timer = setTimeout(async () => {
+    const seq = ++formSession.seq;
+    const items = await Places.suggest(text.trim()).catch(() => []);
+    if (seq !== formSession.seq) return; // 只採用最後一次輸入的結果
+    formSession.items = items.slice(0, 6);
+    formSession.highlight = -1;
+    renderSuggestions();
+  }, 250);
+};
+
+const setFormValue = (field, value) => {
+  const input = document.querySelector(`.stop.editing [data-field="${field}"]`);
+  if (input) input.value = value;
+};
+
+const applyPlace = ({ query, name, lat, lng }) => {
+  const stop = currentDay().stops[state.openStop];
+  const useName = name && (!stop.title.trim() || stop.title === EMPTY_STOP.title);
+  const patch = { lat, lng, ...(query ? { query } : {}), ...(useName ? { title: name } : {}) };
+  setData((d) => updateStop(d, state.dayIndex, state.openStop, patch), { render: false });
+  formSession.coordsSet = true;
+  formSession.query = query ?? stop.query;
+  setFormValue('coords', `${lat}, ${lng}`);
+  if (query) setFormValue('query', query);
+  if (useName) setFormValue('title', name);
+  renderMap();
+};
+
+const chooseSuggestion = async (index) => {
+  const item = formSession.items[index];
+  if (!item) return;
+  closeSuggestions();
+  setFormValue('query', item.text);
+  const place = await Places.resolve(item).catch(() => null);
+  if (!place) { showToast('取得位置失敗，請再選一次'); return; }
+  applyPlace({ ...place, query: item.text });
+  showToast(`已定位：${place.name || item.main}`);
+};
+
+// 按「完成」時：地址改過、但座標沒更新 → 自動用地址找一次座標
+const finishEditing = async () => {
+  const stop = currentDay().stops[state.openStop];
+  const changed = stop && stop.query.trim() && stop.query !== formSession.query && !formSession.coordsSet;
+  if (changed && Places.enabled) {
+    showToast('正在用地址找位置…');
+    const place = await Places.searchText(stop.query.trim()).catch(() => null);
+    if (place) {
+      applyPlace({ ...place, query: null });
+      showToast(`已依地址定位：${place.name || place.address}`);
+    } else {
+      showToast('找不到這個地址，座標沒有更新。可以按「在地圖上點」手動設定。', 5000);
+    }
+  }
+  closeSuggestions();
+  setState({ openStop: null, picking: null });
+};
+
+document.body.addEventListener('mousedown', (e) => {
+  const li = e.target.closest('[data-ac]');
+  if (!li) return;
+  e.preventDefault(); // 避免輸入框先失焦把選單關掉
+  chooseSuggestion(Number(li.dataset.ac));
+});
+
+document.body.addEventListener('keydown', (e) => {
+  if (e.target.dataset?.field !== 'query' || formSession.items.length === 0) return;
+  const n = formSession.items.length;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    formSession.highlight = (formSession.highlight + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+    renderSuggestions();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    chooseSuggestion(Math.max(formSession.highlight, 0));
+  } else if (e.key === 'Escape') {
+    closeSuggestions();
+  }
+});
+
+document.body.addEventListener('focusout', (e) => {
+  if (e.target.dataset?.field === 'query') setTimeout(closeSuggestions, 150);
+});
+
 /* ---------- 事件 ---------- */
 
 const stopActions = {
-  edit: (i) => setState({ openStop: i, active: i }),
-  done: () => setState({ openStop: null, picking: null }),
+  edit: (i) => { startFormSession(i); setState({ openStop: i, active: i }); },
+  done: () => finishEditing(),
   up: (i) => setState({ data: updateStops(state.data, state.dayIndex, (s) => move(s, i, i - 1)), openStop: null }),
   down: (i) => setState({ data: updateStops(state.data, state.dayIndex, (s) => move(s, i, i + 1)), openStop: null }),
   delete: (i) => confirm(`刪除「${currentDay().stops[i].title}」？`)
@@ -423,12 +544,15 @@ document.body.addEventListener('input', (e) => {
     ? (parseCoords(e.target.value) ?? {})
     : { [field]: e.target.type === 'checkbox' ? e.target.checked : e.target.value };
   setData((d) => updateStop(d, state.dayIndex, state.openStop, patch), { render: false });
+  if (field === 'coords') formSession.coordsSet = true;
+  if (field === 'query') requestSuggestions(e.target.value);
   if (field === 'coords' || field === 'optional') renderMap();
 });
 
 document.getElementById('addStop').addEventListener('click', () => {
   const index = currentDay().stops.length;
   setState({ data: updateStops(state.data, state.dayIndex, (s) => [...s, { ...EMPTY_STOP }]), openStop: index });
+  startFormSession(index);
 });
 
 document.getElementById('editToggle').addEventListener('click', () =>
