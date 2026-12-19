@@ -186,8 +186,11 @@ map.on('click', ({ latlng }) => {
 /* ---------- 畫面 ---------- */
 
 const viewStop = (s, i, editing) => `
-  <li class="stop${s.optional ? ' optional' : ''}${state.active === i ? ' active' : ''}" data-i="${i}">
-    <div class="num">${i + 1}</div>
+  <li class="stop${s.optional ? ' optional' : ''}${state.active === i ? ' active' : ''}${editing ? ' draggable' : ''}" data-i="${i}">
+    <div class="num-col">
+      ${editing ? '<span class="handle" title="按住拖曳排序" aria-label="拖曳排序">⠿</span>' : ''}
+      <div class="num">${i + 1}</div>
+    </div>
     <div>
       <div class="stop-head">
         <span class="time">${esc(s.time)}</span>
@@ -260,7 +263,23 @@ const renderStops = () => {
     .map((s, i) => (state.editing && state.openStop === i ? formStop(s, i) : viewStop(s, i, state.editing)))
     .join('');
   document.getElementById('addStopWrap').hidden = !state.editing;
+  sortable?.option('disabled', !state.editing || state.openStop !== null);
 };
+
+// 拖曳排序（SortableJS，支援滑鼠和手機觸控）。放開後依新順序重畫列表與地圖路線。
+const sortable = window.Sortable?.create(document.getElementById('stops'), {
+  handle: '.handle',
+  animation: 150,
+  forceFallback: true, // 桌機手機都用同一套拖曳方式，行為一致
+  ghostClass: 'drag-ghost',
+  chosenClass: 'drag-chosen',
+  disabled: true,
+  onEnd: ({ oldIndex, newIndex }) => {
+    if (oldIndex === newIndex) return;
+    setState({ data: updateStops(state.data, state.dayIndex, (list) => move(list, oldIndex, newIndex)), active: newIndex });
+    showToast(`已移到第 ${newIndex + 1} 個，記得按「儲存」`);
+  },
+});
 
 const renderTips = () => {
   const { tips = [] } = state.data;

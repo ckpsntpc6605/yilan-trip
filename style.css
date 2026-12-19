@@ -152,3 +152,15 @@ h1 { font-size: 1.4rem; letter-spacing: .02em; }
   .tabs { padding: 0 14px; }
   h1 { font-size: 1.15rem; }
 }
+
+/* 拖曳排序 */
+.num-col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.handle {
+  cursor: grab; touch-action: none; user-select: none; color: var(--muted);
+  font-size: 1.15rem; line-height: 1; padding: 4px 6px; border-radius: 6px;
+}
+.handle:hover { background: var(--accent-soft); color: var(--accent); }
+.handle:active { cursor: grabbing; }
+.drag-ghost { opacity: .35; border-style: dashed; }
+.sortable-fallback { opacity: .9 !important; }
+.drag-chosen { box-shadow: 0 10px 28px rgba(38, 37, 31, .18); }
