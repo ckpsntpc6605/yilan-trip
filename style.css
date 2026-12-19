@@ -164,3 +164,8 @@ h1 { font-size: 1.4rem; letter-spacing: .02em; }
 .drag-ghost { opacity: .35; border-style: dashed; }
 .sortable-fallback { opacity: .9 !important; }
 .drag-chosen { box-shadow: 0 10px 28px rgba(38, 37, 31, .18); }
+
+/* 移到另一天 */
+.move-select { padding-right: 8px; appearance: auto; }
+.dragging-stop .tab:not([aria-selected="true"]) { outline: 1.5px dashed var(--line); outline-offset: -4px; border-radius: 8px; }
+.tab.drop-target { background: var(--accent); color: #fff !important; border-radius: 8px; outline: none !important; }

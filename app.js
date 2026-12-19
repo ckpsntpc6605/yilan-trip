@@ -66,6 +66,19 @@ const updateStops = (data, dayIndex, fn) => updateDay(data, dayIndex, (day) => (
 const updateStop = (data, dayIndex, stopIndex, patch) =>
   updateStops(data, dayIndex, (stops) => updateAt(stops, stopIndex, (s) => ({ ...s, ...patch })));
 
+// 把某天的第 index 個行程搬到另一天的最後面
+const moveToDay = (data, fromDay, index, toDay) => {
+  const stop = data.days[fromDay].stops[index];
+  return {
+    ...data,
+    days: data.days.map((day, d) => {
+      if (d === fromDay) return { ...day, stops: removeAt(day.stops, index) };
+      if (d === toDay) return { ...day, stops: [...day.stops, stop] };
+      return day;
+    }),
+  };
+};
+
 const formatRoute = ({ distance, duration }) =>
   `開車約 ${(distance / 1000).toFixed(1)} 公里・${Math.round(duration / 60)} 分鐘（不含停留）`;
 
@@ -205,6 +218,10 @@ const viewStop = (s, i, editing) => `
           <button class="btn btn-sm" data-act="edit" data-i="${i}">編輯</button>
           <button class="btn btn-sm" data-act="up" data-i="${i}" aria-label="上移">↑</button>
           <button class="btn btn-sm" data-act="down" data-i="${i}" aria-label="下移">↓</button>
+          ${state.data.days.length > 1 ? `<select class="btn btn-sm move-select" data-move="${i}" aria-label="移到另一天">
+            <option value="">移到…</option>
+            ${state.data.days.map((d, di) => (di === state.dayIndex ? '' : `<option value="${di}">${esc(d.label)}</option>`)).join('')}
+          </select>` : ''}
           <button class="btn btn-sm btn-danger" data-act="delete" data-i="${i}">刪除</button>` : ''}
       </div>
     </div>
@@ -267,6 +284,34 @@ const renderStops = () => {
 };
 
 // 拖曳排序（SortableJS，支援滑鼠和手機觸控）。放開後依新順序重畫列表與地圖路線。
+// 拖曳中記住手指／滑鼠位置，放開時如果停在上方的天數分頁上，就把行程搬到那一天
+const drag = { active: false, x: 0, y: 0 };
+
+const tabAt = (x, y) => document.elementFromPoint(x, y)?.closest('[data-day]') ?? null;
+
+const markDropTarget = () => {
+  const over = drag.active ? tabAt(drag.x, drag.y) : null;
+  document.querySelectorAll('[data-day]').forEach((t) =>
+    t.classList.toggle('drop-target', t === over && Number(t.dataset.day) !== state.dayIndex));
+};
+
+const trackPointer = (e) => {
+  if (!drag.active) return;
+  const p = e.touches?.[0] ?? e;
+  drag.x = p.clientX;
+  drag.y = p.clientY;
+  markDropTarget();
+};
+document.addEventListener('pointermove', trackPointer, { passive: true });
+document.addEventListener('touchmove', trackPointer, { passive: true });
+
+const sendToDay = (index, toDay) => {
+  const { title } = currentDay().stops[index];
+  setState({ data: moveToDay(state.data, state.dayIndex, index, toDay), openStop: null, active: null, picking: null });
+  showToast(`「${title}」已移到 ${state.data.days[toDay].label} 的最後面，記得按「儲存」`, 4500);
+};
+
+// 拖曳排序（SortableJS，支援滑鼠和手機觸控）。放開後依新順序重畫列表與地圖路線。
 const sortable = window.Sortable?.create(document.getElementById('stops'), {
   handle: '.handle',
   animation: 150,
@@ -274,11 +319,23 @@ const sortable = window.Sortable?.create(document.getElementById('stops'), {
   ghostClass: 'drag-ghost',
   chosenClass: 'drag-chosen',
   disabled: true,
+  onStart: () => { drag.active = true; document.body.classList.add('dragging-stop'); },
   onEnd: ({ oldIndex, newIndex }) => {
+    const tab = tabAt(drag.x, drag.y);
+    drag.active = false;
+    document.body.classList.remove('dragging-stop');
+    markDropTarget();
+    const toDay = tab ? Number(tab.dataset.day) : state.dayIndex;
+    if (toDay !== state.dayIndex) { sendToDay(oldIndex, toDay); return; }
     if (oldIndex === newIndex) return;
     setState({ data: updateStops(state.data, state.dayIndex, (list) => move(list, oldIndex, newIndex)), active: newIndex });
     showToast(`已移到第 ${newIndex + 1} 個，記得按「儲存」`);
   },
+});
+
+document.body.addEventListener('change', (e) => {
+  const sel = e.target.closest('[data-move]');
+  if (sel && sel.value !== '') sendToDay(Number(sel.dataset.move), Number(sel.value));
 });
 
 const renderTips = () => {
@@ -345,7 +402,7 @@ document.body.addEventListener('click', (e) => {
   if (actEl) { e.preventDefault(); stopActions[actEl.dataset.act]?.(Number(actEl.dataset.i)); return; }
 
   const card = e.target.closest('.stop:not(.editing)');
-  if (card && !e.target.closest('a, button')) {
+  if (card && !e.target.closest('a, button, select')) {
     const i = Number(card.dataset.i);
     const s = currentDay().stops[i];
     setState({ active: i }, { render: false });
