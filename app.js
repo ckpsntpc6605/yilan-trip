@@ -113,6 +113,13 @@ const readDraft = () => {
   } catch { return null; }
 };
 
+// 中文／日文輸入法選字時按的 Enter 不算送出。
+// Safari 在 compositionend 之後還會送一次 Enter，所以結束後延遲一下才解除。
+const ime = { composing: false };
+document.addEventListener('compositionstart', () => { ime.composing = true; });
+document.addEventListener('compositionend', () => setTimeout(() => { ime.composing = false; }, 30));
+const isComposing = (e) => e.isComposing || e.keyCode === 229 || ime.composing;
+
 const showToast = (msg, ms = 3200) => {
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -186,6 +193,12 @@ const highlightStop = (index) => {
 };
 
 window.addEventListener('resize', () => map.invalidateSize());
+
+// 頂部（含編輯列）固定在畫面上方；記錄它的高度，讓地圖的黏貼位置跟著調整
+new ResizeObserver(([entry]) => {
+  document.documentElement.style.setProperty('--header-h', `${Math.ceil(entry.target.getBoundingClientRect().height)}px`);
+  map.invalidateSize();
+}).observe(document.querySelector('.top'));
 
 map.on('click', ({ latlng }) => {
   if (state.picking === null) return;
@@ -479,7 +492,7 @@ document.body.addEventListener('mousedown', (e) => {
 });
 
 document.body.addEventListener('keydown', (e) => {
-  if (e.target.dataset?.field !== 'query' || formSession.items.length === 0) return;
+  if (e.target.dataset?.field !== 'query' || formSession.items.length === 0 || isComposing(e)) return;
   const n = formSession.items.length;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
@@ -605,20 +618,42 @@ const formatTime = (iso) => (iso ? new Date(iso).toLocaleString('zh-TW', {
   month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
 }) : '');
 
+// 用網站自己的對話框問名字（瀏覽器內建的 prompt 在中文選字按 Enter 時會直接送出）
 const askName = () => {
   const saved = localStorage.getItem(NAME_KEY);
-  if (saved) return saved;
-  const name = (prompt('你的名字？（會顯示在修改紀錄裡）') || '').trim();
-  if (name) localStorage.setItem(NAME_KEY, name);
-  return name || null;
+  if (saved) return Promise.resolve(saved);
+  const dialog = document.getElementById('nameDialog');
+  const input = document.getElementById('nameInput');
+  input.value = '';
+  dialog.showModal();
+  input.focus();
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => {
+      const name = dialog.returnValue === 'ok' ? input.value.trim() : '';
+      if (name) localStorage.setItem(NAME_KEY, name);
+      resolve(name || null);
+    }, { once: true });
+  });
 };
+
+document.getElementById('nameInput').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault(); // 一律攔下，選字中的 Enter 只用來確認文字
+  if (!isComposing(e) && e.target.value.trim()) document.getElementById('nameDialog').close('ok');
+});
+
+document.getElementById('nameOk').addEventListener('click', () => {
+  if (document.getElementById('nameInput').value.trim()) document.getElementById('nameDialog').close('ok');
+  else document.getElementById('nameInput').focus();
+});
+document.getElementById('nameCancel').addEventListener('click', () => document.getElementById('nameDialog').close('cancel'));
 
 const applyRemote = ({ rev, name, time, data }) => setState({
   rev, savedBy: name ?? '', savedAt: time ?? '', published: data, data,
 });
 
 const sendSave = async ({ force = false } = {}) => {
-  const name = askName();
+  const name = await askName();
   if (!name) return;
   setState({ saving: true }, { render: false });
   renderSaveButton();

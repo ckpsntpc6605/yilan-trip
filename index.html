@@ -21,15 +21,15 @@
       </div>
     </div>
     <nav id="dayTabs" class="tabs" aria-label="選擇天數"></nav>
+    <div id="editBar" class="edit-bar" hidden>
+      <p id="editHint"></p>
+      <div class="edit-actions">
+        <button id="saveBtn" class="btn btn-primary" type="button">💾 儲存</button>
+        <button id="resetBtn" class="btn btn-ghost" type="button">放棄修改</button>
+      </div>
+    </div>
   </header>
 
-  <div id="editBar" class="edit-bar" hidden>
-    <p id="editHint"></p>
-    <div class="edit-actions">
-      <button id="saveBtn" class="btn btn-primary" type="button">💾 儲存</button>
-      <button id="resetBtn" class="btn btn-ghost" type="button">放棄修改</button>
-    </div>
-  </div>
 
   <main class="layout">
     <section class="map-col">
@@ -64,6 +64,18 @@
       <button id="historyClose" class="btn btn-sm" type="button">關閉</button>
     </div>
     <ol id="historyList" class="history-list"></ol>
+  </dialog>
+
+  <dialog id="nameDialog" class="history name-dialog">
+    <div class="name-body">
+      <h2>你的名字</h2>
+      <p>會顯示在修改紀錄裡，只需要填一次。</p>
+      <input id="nameInput" maxlength="30" autocomplete="nickname" placeholder="例如：小明">
+      <div class="name-actions">
+        <button id="nameCancel" class="btn" type="button">取消</button>
+        <button id="nameOk" class="btn btn-primary" type="button">確定並儲存</button>
+      </div>
+    </div>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

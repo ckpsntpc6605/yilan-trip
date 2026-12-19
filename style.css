@@ -75,8 +75,8 @@ h1 { font-size: 1.4rem; letter-spacing: .02em; }
   max-width: 1280px; margin: 0 auto; padding: 20px;
   display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start;
 }
-.map-col { position: sticky; top: 112px; }
-.map { height: calc(100vh - 200px); min-height: 360px; border-radius: var(--radius); box-shadow: var(--shadow); z-index: 0; }
+.map-col { position: sticky; top: calc(var(--header-h, 96px) + 16px); }
+.map { height: calc(100vh - var(--header-h, 96px) - 100px); min-height: 360px; border-radius: var(--radius); box-shadow: var(--shadow); z-index: 0; }
 .route-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
 .route-info { font-size: .88rem; color: var(--muted); }
 .pick-hint { background: var(--warm); color: #fff; padding: 8px 12px; border-radius: 10px; margin: 10px 0 0; font-size: .9rem; }
@@ -151,6 +151,10 @@ h1 { font-size: 1.4rem; letter-spacing: .02em; }
   .top-inner { padding: 12px 14px 4px; }
   .tabs { padding: 0 14px; }
   h1 { font-size: 1.15rem; }
+  /* 手機上編輯列只留按鈕，少佔一點畫面 */
+  .edit-bar { padding: 8px 14px; }
+  .edit-bar p { display: none; }
+  .edit-actions { width: 100%; justify-content: flex-end; }
 }
 
 /* 拖曳排序 */
@@ -182,3 +186,11 @@ h1 { font-size: 1.4rem; letter-spacing: .02em; }
 .ac-list li[data-ac] small { color: var(--muted); font-size: .8rem; }
 .ac-list li[data-ac]:hover, .ac-list li.hl { background: var(--accent-soft); }
 .ac-credit { text-align: right; font-size: .7rem; color: var(--muted); padding: 4px 12px 2px; }
+
+/* 名字對話框 */
+.name-body { padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; }
+.name-body h2 { font-size: 1.1rem; }
+.name-body p { margin: 0; color: var(--muted); font-size: .88rem; }
+.name-body input { font: inherit; font-size: 1rem; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.name-body input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.name-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
