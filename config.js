@@ -4,5 +4,5 @@ window.TRIP_CONFIG = Object.freeze({
   supabaseUrl: 'https://yovyjlhdaawzzlnuraqb.supabase.co',
   supabaseKey: 'sb_publishable_K6v0-8MmeTbFvBKmYS9UzQ_Bdw_3eHW',
   // Google Maps API 金鑰（地址下拉搜尋用）。請在 Google Cloud 限制只能從你的網站使用。
-  googleMapsKey: '',
+  googleMapsKey: 'AIzaSyB54EtdICpGhtZqyOoWKP1F5hoMn_GffRI',
 });
