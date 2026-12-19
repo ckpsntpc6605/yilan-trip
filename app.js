@@ -363,8 +363,11 @@ document.getElementById('editToggle').addEventListener('click', () =>
 const NAME_KEY = 'trip-editor-name';
 const TRIP_ID = 'yilan';
 const TABLE = `${SUPABASE.url}/rest/v1/trip_versions`;
+// 舊版 anon key 是 JWT（eyJ 開頭），要同時放在 Authorization；新版 sb_publishable_ 只放 apikey
 const HEADERS = Object.freeze({
-  apikey: SUPABASE.key, Authorization: `Bearer ${SUPABASE.key}`, 'Content-Type': 'application/json',
+  apikey: SUPABASE.key,
+  'Content-Type': 'application/json',
+  ...(SUPABASE.key.startsWith('eyJ') ? { Authorization: `Bearer ${SUPABASE.key}` } : {}),
 });
 
 const sbSelect = (query) => fetch(`${TABLE}?trip=eq.${TRIP_ID}&${query}`, { headers: HEADERS, cache: 'no-store' })
