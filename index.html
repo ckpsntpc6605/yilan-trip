@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>宜蘭五結 Villa 兩天一夜</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <div>
+        <h1 id="title">宜蘭五結 Villa 兩天一夜</h1>
+        <p id="subtitle" class="subtitle"></p>
+      </div>
+      <button id="editToggle" class="btn btn-ghost" type="button">✏️ 編輯行程</button>
+    </div>
+    <nav id="dayTabs" class="tabs" aria-label="選擇天數"></nav>
+  </header>
+
+  <div id="editBar" class="edit-bar" hidden>
+    <p>編輯模式：改完的內容會先存在你這台裝置。要讓所有人看到，按「發布到 GitHub」。</p>
+    <div class="edit-actions">
+      <button id="publishBtn" class="btn btn-primary" type="button">發布到 GitHub</button>
+      <button id="shareBtn" class="btn" type="button">複製草稿連結</button>
+      <button id="resetBtn" class="btn btn-ghost" type="button">放棄修改</button>
+    </div>
+  </div>
+
+  <main class="layout">
+    <section class="map-col">
+      <div id="map" class="map" role="region" aria-label="行程地圖"></div>
+      <div class="route-bar">
+        <span id="routeInfo" class="route-info"></span>
+        <a id="gmapsRoute" class="btn btn-primary" target="_blank" rel="noopener">在 Google Maps 開啟當天路線</a>
+      </div>
+      <p id="pickHint" class="pick-hint" hidden>點地圖上的位置，設定「<span id="pickName"></span>」的座標</p>
+    </section>
+
+    <section class="list-col">
+      <div id="dayHeader" class="day-header"></div>
+      <ol id="stops" class="stops"></ol>
+      <div id="addStopWrap" hidden>
+        <button id="addStop" class="btn btn-dashed" type="button">＋ 新增行程</button>
+      </div>
+      <aside class="tips">
+        <h2>小提醒</h2>
+        <ul id="tips"></ul>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <a id="repoLink" target="_blank" rel="noopener">在 GitHub 上查看或編輯原始資料</a>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
