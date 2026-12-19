@@ -604,7 +604,7 @@ const fetchVersion = (rev) => sbSelect(`select=data&rev=eq.${Number(rev)}`)
   .catch(() => ({ ok: false }));
 
 // (trip, rev) 是唯一鍵：別人先存了同一個版本號，這裡就會收到 409 → 衝突
-const insertVersion = ({ rev, name, data }) => fetch(TABLE, {
+const insertVersion = ({ rev, name, data }) => fetch(`${TABLE}?select=rev,name,created_at,data`, {
   method: 'POST',
   headers: { ...HEADERS, Prefer: 'return=representation' },
   body: JSON.stringify({ trip: TRIP_ID, rev, name, data }),
