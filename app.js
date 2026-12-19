@@ -1,6 +1,11 @@
-// 宜蘭行程網站：資料在 data.json，編輯後經由 GitHub 網頁編輯器發布。
+// 宜蘭行程網站：資料存在 Supabase，data.json 是初始資料與備份。
 const REPO = Object.freeze({ owner: 'ckpsntpc6605', name: 'yilan-trip', branch: 'main' });
 const DRAFT_KEY = `trip-draft:${REPO.owner}/${REPO.name}`;
+const SUPABASE = Object.freeze({
+  url: (window.TRIP_CONFIG?.supabaseUrl ?? '').trim().replace(/\/$/, ''),
+  key: (window.TRIP_CONFIG?.supabaseKey ?? '').trim(),
+});
+const BACKEND = Boolean(SUPABASE.url && SUPABASE.key);
 
 const TYPES = Object.freeze({
   sight: '景點', food: '吃', shop: '採買', stay: '住宿', move: '交通',
@@ -61,15 +66,6 @@ const updateStops = (data, dayIndex, fn) => updateDay(data, dayIndex, (day) => (
 const updateStop = (data, dayIndex, stopIndex, patch) =>
   updateStops(data, dayIndex, (stops) => updateAt(stops, stopIndex, (s) => ({ ...s, ...patch })));
 
-const encodeDraft = (data) => {
-  const bytes = new TextEncoder().encode(JSON.stringify(data));
-  return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
-};
-const decodeDraft = (text) => {
-  const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-  return JSON.parse(new TextDecoder().decode(bytes));
-};
-
 const formatRoute = ({ distance, duration }) =>
   `開車約 ${(distance / 1000).toFixed(1)} 公里・${Math.round(duration / 60)} 分鐘（不含停留）`;
 
@@ -77,6 +73,7 @@ const formatRoute = ({ distance, duration }) =>
 
 let state = Object.freeze({
   data: null, published: null, dayIndex: 0, editing: false, openStop: null, picking: null, active: null,
+  rev: 0, savedBy: '', savedAt: '', saving: false, online: false,
 });
 
 const setState = (patch, { render = true } = {}) => {
@@ -91,14 +88,15 @@ const currentDay = () => state.data.days[state.dayIndex];
 
 /* ---------- 副作用：儲存 ---------- */
 
-const saveDraft = () => localStorage.setItem(DRAFT_KEY, JSON.stringify({
-  base: hashText(JSON.stringify(state.published)), data: state.data,
-}));
+// 草稿只在「還是同一個版本」時才有效，避免蓋掉別人後來的修改
+const draftBase = () => `${state.rev}:${hashText(JSON.stringify(state.published))}`;
 
-const readDraft = (published) => {
+const saveDraft = () => localStorage.setItem(DRAFT_KEY, JSON.stringify({ base: draftBase(), data: state.data }));
+
+const readDraft = () => {
   try {
     const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-    return draft && draft.base === hashText(JSON.stringify(published)) ? draft.data : null;
+    return draft && draft.base === draftBase() ? draft.data : null;
   } catch { return null; }
 };
 
@@ -275,6 +273,13 @@ const renderChrome = () => {
   const { title, subtitle } = state.data;
   document.getElementById('title').textContent = title;
   document.getElementById('subtitle').textContent = subtitle ?? '';
+  document.getElementById('lastSaved').textContent = state.savedBy
+    ? `最後更新：${state.savedBy}・${formatTime(state.savedAt)}` : '';
+  document.getElementById('historyBtn').hidden = !state.online;
+  document.getElementById('saveBtn').textContent = BACKEND ? '💾 儲存' : '發布到 GitHub';
+  document.getElementById('editHint').textContent = BACKEND
+    ? '編輯模式：改完按「儲存」，所有人重新整理就會看到。'
+    : '編輯模式：改完按「發布到 GitHub」。';
   document.title = title;
   document.getElementById('editBar').hidden = !state.editing;
   document.getElementById('editToggle').textContent = state.editing ? '👀 預覽' : '✏️ 編輯行程';
@@ -353,54 +358,184 @@ document.getElementById('addStop').addEventListener('click', () => {
 document.getElementById('editToggle').addEventListener('click', () =>
   setState({ editing: !state.editing, openStop: null, picking: null }));
 
-document.getElementById('publishBtn').addEventListener('click', async () => {
+/* ---------- 後端（Supabase） ---------- */
+
+const NAME_KEY = 'trip-editor-name';
+const TRIP_ID = 'yilan';
+const TABLE = `${SUPABASE.url}/rest/v1/trip_versions`;
+const HEADERS = Object.freeze({
+  apikey: SUPABASE.key, Authorization: `Bearer ${SUPABASE.key}`, 'Content-Type': 'application/json',
+});
+
+const sbSelect = (query) => fetch(`${TABLE}?trip=eq.${TRIP_ID}&${query}`, { headers: HEADERS, cache: 'no-store' })
+  .then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
+
+const toRemote = (row) => (row
+  ? { ok: true, rev: row.rev, name: row.name, time: row.created_at, data: row.data }
+  : { ok: true, rev: 0, name: '', time: '', data: null });
+
+const fetchLatest = () => sbSelect('select=rev,name,created_at,data&order=rev.desc&limit=1')
+  .then(([row]) => toRemote(row))
+  .catch(() => ({ ok: false }));
+
+const fetchHistory = () => sbSelect('select=rev,name,created_at&order=rev.desc&limit=30')
+  .then((rows) => ({ ok: true, versions: rows.map(({ rev, name, created_at: time }) => ({ rev, name, time })) }))
+  .catch(() => ({ ok: false }));
+
+const fetchVersion = (rev) => sbSelect(`select=data&rev=eq.${Number(rev)}`)
+  .then(([row]) => (row ? { ok: true, data: row.data } : { ok: false }))
+  .catch(() => ({ ok: false }));
+
+// (trip, rev) 是唯一鍵：別人先存了同一個版本號，這裡就會收到 409 → 衝突
+const insertVersion = ({ rev, name, data }) => fetch(TABLE, {
+  method: 'POST',
+  headers: { ...HEADERS, Prefer: 'return=representation' },
+  body: JSON.stringify({ trip: TRIP_ID, rev, name, data }),
+})
+  .then(async (r) => (r.ok
+    ? { ok: true, ...toRemote((await r.json())[0]) }
+    : { ok: false, conflict: r.status === 409, error: `HTTP ${r.status}` }))
+  .catch(() => ({ ok: false, error: 'network' }));
+
+const formatTime = (iso) => (iso ? new Date(iso).toLocaleString('zh-TW', {
+  month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+}) : '');
+
+const askName = () => {
+  const saved = localStorage.getItem(NAME_KEY);
+  if (saved) return saved;
+  const name = (prompt('你的名字？（會顯示在修改紀錄裡）') || '').trim();
+  if (name) localStorage.setItem(NAME_KEY, name);
+  return name || null;
+};
+
+const applyRemote = ({ rev, name, time, data }) => setState({
+  rev, savedBy: name ?? '', savedAt: time ?? '', published: data, data,
+});
+
+const sendSave = async ({ force = false } = {}) => {
+  const name = askName();
+  if (!name) return;
+  setState({ saving: true }, { render: false });
+  renderSaveButton();
+  const latest = force ? await fetchLatest() : null;
+  const rev = (force ? (latest?.rev ?? state.rev) : state.rev) + 1;
+  const res = await insertVersion({ rev, name, data: state.data });
+  setState({ saving: false }, { render: false });
+  renderSaveButton();
+
+  if (res.ok) {
+    localStorage.removeItem(DRAFT_KEY);
+    setState({ rev: res.rev, savedBy: res.name, savedAt: res.time, published: state.data, editing: false, openStop: null, picking: null });
+    showToast('已儲存！大家重新整理就會看到新的行程');
+    return;
+  }
+  if (res.conflict) {
+    const newest = await fetchLatest();
+    const overwrite = confirm(`${newest.name || '有人'} 在 ${formatTime(newest.time)} 也改了行程。\n\n確定：用你的版本覆蓋（他的版本仍留在修改紀錄裡）\n取消：放棄你的修改，載入最新版本`);
+    if (overwrite) { sendSave({ force: true }); return; }
+    localStorage.removeItem(DRAFT_KEY);
+    if (newest.ok) applyRemote(newest);
+    setState({ editing: false, openStop: null, picking: null });
+    showToast('已載入最新版本');
+    return;
+  }
+  showToast(res.error === 'network' ? '連不到伺服器，請檢查網路後再試一次（修改已暫存在這台裝置）' : `儲存失敗（${res.error}）`, 6000);
+};
+
+const renderSaveButton = () => {
+  const btn = document.getElementById('saveBtn');
+  btn.disabled = state.saving;
+  btn.textContent = state.saving ? '儲存中…' : '💾 儲存';
+};
+
+const openHistory = async () => {
+  const dialog = document.getElementById('historyDialog');
+  const list = document.getElementById('historyList');
+  list.innerHTML = '<li>讀取中…</li>';
+  dialog.showModal();
+  const res = await fetchHistory();
+  list.innerHTML = res.ok && res.versions.length
+    ? res.versions.map(({ rev, name, time }) => `
+        <li>
+          <span><b>${esc(name)}</b>　${esc(formatTime(time))}　<small>#${rev}</small></span>
+          ${rev === state.rev ? '<span class="tag">目前版本</span>' : `<button class="btn btn-sm" data-restore="${rev}">還原成這版</button>`}
+        </li>`).join('')
+    : `<li>${res.ok ? '還沒有任何修改紀錄' : '讀取失敗'}</li>`;
+};
+
+const restoreVersion = async (rev) => {
+  if (!confirm(`把行程還原成第 #${rev} 版？（目前的版本仍會留在紀錄裡）`)) return;
+  const res = await fetchVersion(rev);
+  if (!res.ok) { showToast('找不到這個版本'); return; }
+  setState({ data: res.data, editing: true });
+  document.getElementById('historyDialog').close();
+  sendSave({ force: true });
+};
+
+// 沒在編輯時，每 30 秒檢查一次有沒有人更新
+const startPolling = () => setInterval(async () => {
+  if (state.editing || document.hidden) return;
+  const latest = await fetchLatest();
+  if (latest?.ok && latest.rev > state.rev) {
+    applyRemote(latest);
+    showToast(`${latest.name} 剛剛更新了行程`);
+  }
+}, 30000);
+
+/* ---------- GitHub 模式（沒有設定後端時） ---------- */
+
+const publishToGitHub = async () => {
   const json = `${JSON.stringify(state.data, null, 2)}\n`;
   const editUrl = `https://github.com/${REPO.owner}/${REPO.name}/edit/${REPO.branch}/data.json`;
   const copied = await navigator.clipboard.writeText(json).then(() => true, () => false);
-  if (!copied) {
-    const a = Object.assign(document.createElement('a'), {
-      href: URL.createObjectURL(new Blob([json], { type: 'application/json' })), download: 'data.json',
-    });
-    a.click();
-  }
   window.open(editUrl, '_blank', 'noopener');
   showToast(copied
-    ? '已複製新的行程資料！在 GitHub 頁面把內容全選、貼上，再按「Commit changes」。約 1 分鐘後網站就會更新。'
-    : '已下載 data.json，請在 GitHub 頁面用它的內容取代原本的內容，再按「Commit changes」。', 9000);
-});
+    ? '已複製新的行程資料！在 GitHub 頁面把內容全選、貼上，再按「Commit changes」。'
+    : '無法複製，請改用其他瀏覽器再試一次。', 9000);
+};
 
-document.getElementById('shareBtn').addEventListener('click', async () => {
-  const url = `${location.origin}${location.pathname}#draft=${encodeDraft(state.data)}`;
-  const ok = await navigator.clipboard.writeText(url).then(() => true, () => false);
-  showToast(ok ? '草稿連結已複製，傳給別人就能看到你改的版本' : '無法複製，請改用「發布到 GitHub」');
+/* ---------- 按鈕 ---------- */
+
+document.getElementById('saveBtn').addEventListener('click', () => (BACKEND ? sendSave() : publishToGitHub()));
+document.getElementById('historyBtn').addEventListener('click', openHistory);
+document.getElementById('historyList').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-restore]');
+  if (btn) restoreVersion(Number(btn.dataset.restore));
 });
+document.getElementById('historyClose').addEventListener('click', () => document.getElementById('historyDialog').close());
 
 document.getElementById('resetBtn').addEventListener('click', () => {
-  if (!confirm('放棄所有還沒發布的修改？')) return;
+  if (!confirm('放棄所有還沒儲存的修改？')) return;
   localStorage.removeItem(DRAFT_KEY);
-  history.replaceState(null, '', location.pathname);
-  setState({ data: state.published, openStop: null, picking: null });
-  showToast('已還原成目前發布的版本');
+  setState({ data: state.published, editing: false, openStop: null, picking: null });
+  showToast('已還原成目前的版本');
 });
 
 /* ---------- 啟動 ---------- */
 
-const loadPublished = () => fetch(`data.json?t=${Date.now()}`).then((r) => r.json());
+const loadSeed = () => fetch(`data.json?t=${Date.now()}`).then((r) => r.json());
 
-const readHashDraft = () => {
-  const m = location.hash.match(/^#draft=(.+)$/);
-  try { return m ? decodeDraft(m[1]) : null; } catch { return null; }
+const loadInitial = async () => {
+  if (!BACKEND) return { rev: 0, data: await loadSeed(), online: false };
+  const remote = await fetchLatest();
+  if (!remote.ok) return { rev: 0, data: await loadSeed(), online: false, failed: true };
+  return remote.data
+    ? { ...remote, online: true }
+    : { rev: 0, data: await loadSeed(), online: true };
 };
 
-loadPublished()
-  .then((published) => {
-    const fromLink = readHashDraft();
-    const local = readDraft(published);
-    const data = fromLink ?? local ?? published;
-    setState({ published, data, editing: Boolean(fromLink || local) });
-    if (fromLink) showToast('你正在看別人分享的草稿，可以繼續修改後發布');
-    else if (local) showToast('已載入你上次還沒發布的修改');
+loadInitial()
+  .then(({ rev, name, time, data, online, failed }) => {
+    setState({ rev, savedBy: name ?? '', savedAt: time ?? '', published: data, data, online });
+    const local = readDraft();
+    if (local) {
+      setState({ data: local, editing: true });
+      showToast('已載入你上次還沒儲存的修改');
+    }
+    if (failed) showToast('暫時連不到伺服器，顯示的是備份版本，先不要編輯', 6000);
+    if (online) startPolling();
   })
   .catch(() => {
-    document.getElementById('stops').innerHTML = '<li>讀不到 data.json，請用網址開啟（GitHub Pages 或本機伺服器）。</li>';
+    document.getElementById('stops').innerHTML = '<li>讀不到行程資料，請重新整理。</li>';
   });
